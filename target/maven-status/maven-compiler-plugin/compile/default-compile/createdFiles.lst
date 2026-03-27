@@ -1,0 +1,8 @@
+com\augrat\AugratApplication.class
+com\augrat\controller\CodeGenerationController$GenerationRequest.class
+com\augrat\model\BugBlockRoot.class
+com\augrat\config\RateLimitingFilter.class
+com\augrat\controller\CodeGenerationController.class
+com\augrat\service\JavaGeneratorService.class
+com\augrat\model\JsonBugBlockModels.class
+com\augrat\service\AsyncGenerationService.class

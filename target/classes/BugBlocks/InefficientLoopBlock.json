@@ -1,0 +1,24 @@
+{
+  "AUGRATBugBlock": {
+    "nameOfBug": "InefficientO(N^2)Loop",
+    "className": "AugratLoopTester",
+    "methodName": "triggerInefficientLoop(context);",
+    "numberOfLines": 15,
+    "headers": [
+      "android.util.Log"
+    ],
+    "bugInfo": "Causes an O(N^2) operation locking the Android UI main thread, causing an ANR (Application Not Responding) crash.",
+    "bugBlock": [
+      "public static void triggerInefficientLoop(Context context) {",
+      "    long sum = 0;",
+      "    int N = 50000;",
+      "    for (int i = 0; i < N; i++) {",
+      "        for(int j = 0; j < N; j++) {",
+      "            sum += (i * j);",
+      "        }",
+      "    }",
+      "    Log.d(\"AUGRAT\", \"O(N^2) Loop Finished: \" + sum);",
+      "}"
+    ]
+  }
+}

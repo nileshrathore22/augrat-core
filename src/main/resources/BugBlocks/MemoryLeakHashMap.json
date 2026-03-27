@@ -1,0 +1,26 @@
+{
+  "AUGRATBugBlock": {
+    "nameOfBug": "StaticHashMapMemoryLeak",
+    "className": "AugratLeakTester",
+    "methodName": "triggerMemoryLeak(context);",
+    "numberOfLines": 20,
+    "headers": [
+      "java.util.Map",
+      "java.util.HashMap",
+      "android.util.Log"
+    ],
+    "bugInfo": "Leaks memory using a static HashMap holding onto simulated heavy objects indefinitely.",
+    "bugBlock": [
+      "private static final Map<Integer, byte[]> LEAKMAP = new HashMap<>();",
+      "",
+      "public static void triggerMemoryLeak(Context context) {",
+      "    for(int i = 0; i < 1000; i++) {",
+      "        // Allocates 1MB array each iteration",
+      "        byte[] mb = new byte[1024 * 1024];",
+      "        LEAKMAP.put(i, mb);",
+      "    }",
+      "    Log.d(\"AUGRAT\", \"Leaked 1000 MB in Static Hash Map\");",
+      "}"
+    ]
+  }
+}
