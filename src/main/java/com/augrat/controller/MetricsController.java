@@ -111,7 +111,7 @@ public class MetricsController {
 
         for (GenerationJob job : jobs.subList(0, Math.min(jobs.size(), 20))) {
             Map<String, Object> map = new LinkedHashMap<>();
-            map.put("jobId", job.getJobId());
+            map.put("jobId", job.getId());
             map.put("status", job.getStatus());
             map.put("packageName", job.getPackageName());
             map.put("className", job.getClassName());

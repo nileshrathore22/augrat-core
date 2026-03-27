@@ -28,10 +28,19 @@ public class CodeGenerationController {
      */
     @PostMapping("/async")
     public ResponseEntity<Map<String, String>> generateAsync(@RequestBody GenerationRequest request) {
+        
+        String username = null;
+        if (org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication() != null &&
+            org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().isAuthenticated() &&
+            !(org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication() instanceof org.springframework.security.authentication.AnonymousAuthenticationToken)) {
+            username = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getName();
+        }
+
         String jobId = generationService.submitGenerationJob(
                 request.getPackageName(),
                 request.getClassName(),
-                request.getBugs()
+                request.getBugs(),
+                username
         );
 
         Map<String, String> response = new LinkedHashMap<>();
@@ -57,7 +66,7 @@ public class CodeGenerationController {
 
         GenerationJob job = jobOpt.get();
         Map<String, Object> response = new LinkedHashMap<>();
-        response.put("jobId", job.getJobId());
+        response.put("jobId", job.getId());
         response.put("status", job.getStatus());
         response.put("packageName", job.getPackageName());
         response.put("className", job.getClassName());
@@ -88,7 +97,7 @@ public class CodeGenerationController {
 
         for (GenerationJob job : jobs) {
             Map<String, Object> map = new LinkedHashMap<>();
-            map.put("jobId", job.getJobId());
+            map.put("jobId", job.getId());
             map.put("status", job.getStatus());
             map.put("packageName", job.getPackageName());
             map.put("className", job.getClassName());

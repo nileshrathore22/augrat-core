@@ -1,9 +1,12 @@
 package com.augrat.service;
 
-import com.augrat.model.JsonBugBlockModels;
 import com.augrat.model.GenerationJob;
+import com.augrat.model.JsonBugBlockModels;
+import com.augrat.model.User;
 import com.augrat.repository.GenerationJobRepository;
+import com.augrat.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
@@ -19,18 +22,27 @@ public class AsyncGenerationService {
 
     private final JavaGeneratorService generatorService;
     private final GenerationJobRepository jobRepository;
+    private final UserRepository userRepository;
+    private final SimpMessagingTemplate messagingTemplate;
 
     @Autowired
-    public AsyncGenerationService(JavaGeneratorService generatorService, GenerationJobRepository jobRepository) {
+    public AsyncGenerationService(
+            JavaGeneratorService generatorService,
+            GenerationJobRepository jobRepository,
+            UserRepository userRepository,
+            SimpMessagingTemplate messagingTemplate) {
         this.generatorService = generatorService;
         this.jobRepository = jobRepository;
+        this.userRepository = userRepository;
+        this.messagingTemplate = messagingTemplate;
     }
 
     /**
-     * Submits a new code generation job.  Persists it to DB immediately as PENDING,
-     * then triggers async processing. Returns the jobId immediately.
+     * Submits a new code generation job. Persists to DB as PENDING immediately,
+     * then triggers async processing. Returns the jobId immediately (non-blocking).
      */
-    public String submitGenerationJob(String packageName, String className, List<JsonBugBlockModels> bugs) {
+    public String submitGenerationJob(String packageName, String className,
+                                       List<JsonBugBlockModels> bugs, String username) {
         String jobId = UUID.randomUUID().toString();
 
         String bugNames = "";
@@ -40,24 +52,31 @@ public class AsyncGenerationService {
                     .collect(Collectors.joining(", "));
         }
 
-        GenerationJob job = new GenerationJob(jobId, packageName, className, bugNames);
+        // Proper Spring DI — no WebApplicationContextUtils hack
+        User user = null;
+        if (username != null && !username.isBlank()) {
+            user = userRepository.findByUsername(username).orElse(null);
+        }
+
+        GenerationJob job = new GenerationJob(jobId, packageName, className, bugNames, user);
         jobRepository.save(job);
+        broadcast(jobId, job);
 
         processJobAsync(jobId, packageName, className, bugs);
         return jobId;
     }
 
     @Async
-    protected void processJobAsync(String jobId, String packageName, String className, List<JsonBugBlockModels> bugs) {
+    protected void processJobAsync(String jobId, String packageName, String className,
+                                    List<JsonBugBlockModels> bugs) {
         long startMs = System.currentTimeMillis();
         try {
-            // Mark as PROCESSING in DB
             GenerationJob job = jobRepository.findById(jobId).orElseThrow();
             job.setStatus("PROCESSING");
             jobRepository.save(job);
+            broadcast(jobId, job);
 
-            // Simulating real compilation/system design processing delay
-            Thread.sleep(2500);
+            Thread.sleep(2500); // Realistic processing delay
 
             String generatedCode = generatorService.generateJavaCode(packageName, className, bugs);
 
@@ -67,6 +86,7 @@ public class AsyncGenerationService {
             job.setCompletedAt(LocalDateTime.now());
             job.setDurationMs(System.currentTimeMillis() - startMs);
             jobRepository.save(job);
+            broadcast(jobId, job);
 
         } catch (Exception e) {
             jobRepository.findById(jobId).ifPresent(job -> {
@@ -75,7 +95,16 @@ public class AsyncGenerationService {
                 job.setCompletedAt(LocalDateTime.now());
                 job.setDurationMs(System.currentTimeMillis() - startMs);
                 jobRepository.save(job);
+                broadcast(jobId, job);
             });
+        }
+    }
+
+    private void broadcast(String jobId, GenerationJob job) {
+        try {
+            messagingTemplate.convertAndSend("/topic/jobs/" + jobId, job);
+        } catch (Exception ignored) {
+            // WebSocket broadcast is best-effort
         }
     }
 
@@ -83,14 +112,12 @@ public class AsyncGenerationService {
         return jobRepository.findById(jobId);
     }
 
-    /** Returns all jobs as {jobId -> status} map for backward compatibility */
     public Map<String, String> getAllJobStatuses() {
         return jobRepository.findAllByOrderByCreatedAtDesc()
                 .stream()
-                .collect(Collectors.toMap(GenerationJob::getJobId, GenerationJob::getStatus));
+                .collect(Collectors.toMap(GenerationJob::getId, GenerationJob::getStatus));
     }
 
-    /** Returns full job objects ordered by creation time (newest first) */
     public List<GenerationJob> getAllJobs() {
         return jobRepository.findAllByOrderByCreatedAtDesc();
     }

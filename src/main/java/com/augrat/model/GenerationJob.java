@@ -32,8 +32,7 @@ public class GenerationJob {
     @Column(name = "bug_names", length = 1024)
     private String bugNames;
 
-    @Lob
-    @Column(name = "generated_code", columnDefinition = "CLOB")
+    @Column(name = "generated_code", columnDefinition = "TEXT")
     private String generatedCode;
 
     @Column(name = "error_message", length = 2048)

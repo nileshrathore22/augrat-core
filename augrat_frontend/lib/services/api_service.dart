@@ -1,9 +1,64 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
   static const String baseUrl = 'http://localhost:8080/api/v1';
-  static const Duration _timeout = Duration(seconds: 10);
+  static const String authUrl = 'http://localhost:8080/api/auth';
+  static const Duration _timeout = Duration(seconds: 15);
+
+  // ── Authentication ───────────────────────────────────────────────────────
+
+  Future<String?> getToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('jwt_token');
+  }
+
+  Future<void> saveToken(String token) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('jwt_token', token);
+  }
+
+  Future<void> clearAuth() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('jwt_token');
+  }
+
+  Future<Map<String, String>> _headers() async {
+    final token = await getToken();
+    if (token != null) {
+      return {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      };
+    }
+    return {'Content-Type': 'application/json'};
+  }
+
+  Future<bool> login(String username, String password) async {
+    final response = await http.post(
+      Uri.parse('$authUrl/login'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({"username": username, "password": password}),
+    ).timeout(_timeout);
+
+    if (response.statusCode == 200) {
+      final data = jsonDecode(response.body);
+      await saveToken(data['token']);
+      return true;
+    }
+    return false;
+  }
+
+  Future<bool> register(String username, String password) async {
+    final response = await http.post(
+      Uri.parse('$authUrl/register'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({"username": username, "password": password, "role": "admin"}),
+    ).timeout(_timeout);
+
+    return response.statusCode == 200;
+  }
 
   // ── Code Generation ────────────────────────────────────────────────────
 
@@ -21,7 +76,7 @@ class ApiService {
     final response = await http
         .post(
           Uri.parse('$baseUrl/generate/async'),
-          headers: {'Content-Type': 'application/json'},
+          headers: await _headers(),
           body: body,
         )
         .timeout(_timeout);
@@ -30,12 +85,15 @@ class ApiService {
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       return data['jobId'] as String;
     }
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw Exception('Unauthorized! Please log in.');
+    }
     throw Exception('Submit failed [${response.statusCode}]: ${response.body}');
   }
 
   Future<Map<String, dynamic>> checkJobStatus(String jobId) async {
     final response = await http
-        .get(Uri.parse('$baseUrl/generate/status/$jobId'))
+        .get(Uri.parse('$baseUrl/generate/status/$jobId'), headers: await _headers())
         .timeout(_timeout);
 
     if (response.statusCode == 200) {
@@ -46,7 +104,7 @@ class ApiService {
 
   Future<List<Map<String, dynamic>>> getHistory() async {
     final response = await http
-        .get(Uri.parse('$baseUrl/generate/history'))
+        .get(Uri.parse('$baseUrl/generate/history'), headers: await _headers())
         .timeout(_timeout);
 
     if (response.statusCode == 200) {
@@ -58,61 +116,16 @@ class ApiService {
 
   Future<bool> deleteJob(String jobId) async {
     final response = await http
-        .delete(Uri.parse('$baseUrl/generate/$jobId'))
+        .delete(Uri.parse('$baseUrl/generate/$jobId'), headers: await _headers())
         .timeout(_timeout);
     return response.statusCode == 200;
   }
 
-  // ── Metrics ───────────────────────────────────────────────────────────
-
-  Future<Map<String, dynamic>> getMetricsSummary() async {
-    final response = await http
-        .get(Uri.parse('$baseUrl/metrics/summary'))
-        .timeout(_timeout);
-    if (response.statusCode == 200) {
-      return jsonDecode(response.body) as Map<String, dynamic>;
-    }
-    throw Exception('Metrics summary failed [${response.statusCode}]');
-  }
-
-  Future<List<Map<String, dynamic>>> getMetricsTimeline() async {
-    final response = await http
-        .get(Uri.parse('$baseUrl/metrics/timeline'))
-        .timeout(_timeout);
-    if (response.statusCode == 200) {
-      final list = jsonDecode(response.body) as List<dynamic>;
-      return list.cast<Map<String, dynamic>>();
-    }
-    throw Exception('Metrics timeline failed [${response.statusCode}]');
-  }
-
-  Future<List<Map<String, dynamic>>> getTopBugs() async {
-    final response = await http
-        .get(Uri.parse('$baseUrl/metrics/top-bugs'))
-        .timeout(_timeout);
-    if (response.statusCode == 200) {
-      final list = jsonDecode(response.body) as List<dynamic>;
-      return list.cast<Map<String, dynamic>>();
-    }
-    throw Exception('Top bugs failed [${response.statusCode}]');
-  }
-
-  Future<List<Map<String, dynamic>>> getRecentJobs() async {
-    final response = await http
-        .get(Uri.parse('$baseUrl/metrics/recent'))
-        .timeout(_timeout);
-    if (response.statusCode == 200) {
-      final list = jsonDecode(response.body) as List<dynamic>;
-      return list.cast<Map<String, dynamic>>();
-    }
-    throw Exception('Recent jobs failed [${response.statusCode}]');
-  }
-
-  // ── Bug Catalog ───────────────────────────────────────────────────────
+  // ── Catalog ───────────────────────────────────────────────────────
 
   Future<List<Map<String, dynamic>>> getBugCatalog() async {
     final response = await http
-        .get(Uri.parse('$baseUrl/catalog'))
+        .get(Uri.parse('$baseUrl/catalog'), headers: await _headers())
         .timeout(_timeout);
     if (response.statusCode == 200) {
       final list = jsonDecode(response.body) as List<dynamic>;
@@ -124,23 +137,11 @@ class ApiService {
   Future<Map<String, dynamic>> getBugDetail(String bugId) async {
     final encoded = Uri.encodeComponent(bugId);
     final response = await http
-        .get(Uri.parse('$baseUrl/catalog/$encoded'))
+        .get(Uri.parse('$baseUrl/catalog/$encoded'), headers: await _headers())
         .timeout(_timeout);
     if (response.statusCode == 200) {
       return jsonDecode(response.body) as Map<String, dynamic>;
     }
     throw Exception('Bug detail failed [${response.statusCode}]');
-  }
-
-  // ── Health ────────────────────────────────────────────────────────────
-
-  Future<Map<String, dynamic>> getHealth() async {
-    final response = await http
-        .get(Uri.parse('$baseUrl/health'))
-        .timeout(_timeout);
-    if (response.statusCode == 200) {
-      return jsonDecode(response.body) as Map<String, dynamic>;
-    }
-    throw Exception('Health check failed [${response.statusCode}]');
   }
 }
